@@ -13,6 +13,11 @@ import (
 	"github.com/karimsa/patrol/internal/logger"
 )
 
+// defaultGraphBarCount is how many newest history points the status page draws for
+// services that do not set historyMaxEntries (retention for those checks still uses the
+// global history default, currently 100 entries).
+const defaultGraphBarCount = 80
+
 // Options used to setup patrol's HTTP server.
 type PatrolHttpsOptions struct {
 	// Paths to SSL certificate and key files - cannot be zero value.
@@ -29,15 +34,16 @@ type PatrolHttpsOptions struct {
 type Patrol struct {
 	History *history.File
 
-	name                string
-	port                int
-	https               *PatrolHttpsOptions
-	checkers            []*checker.Checker
-	server              *http.Server
-	logger              logger.Logger
-	logLevel            logger.LogLevel
-	groupEventHandlers  map[string]EventHandlers
-	globalEventHandlers EventHandlers
+	name                     string
+	port                     int
+	https                    *PatrolHttpsOptions
+	checkers                 []*checker.Checker
+	server                   *http.Server
+	logger                   logger.Logger
+	logLevel                 logger.LogLevel
+	groupEventHandlers       map[string]EventHandlers
+	globalEventHandlers      EventHandlers
+	serviceHistoryMaxEntries map[string]int
 }
 
 // Map that goes from item status values to a list of notification objects
@@ -78,6 +84,11 @@ type CreatePatrolOptions struct {
 
 	// Event handlers for all changes
 	GlobalEventHandlers EventHandlers
+
+	// ServiceHistoryMaxEntries maps service (group) name to the per-service
+	// historyMaxEntries value from config. When a group is absent, graphBarCountForGroup
+	// uses defaultGraphBarCount for the UI while history uses the global default max.
+	ServiceHistoryMaxEntries map[string]int
 }
 
 func New(options CreatePatrolOptions, historyFile *history.File) (*Patrol, error) {
@@ -100,15 +111,16 @@ func New(options CreatePatrolOptions, historyFile *history.File) (*Patrol, error
 	}
 
 	p := &Patrol{
-		name:                options.Name,
-		port:                int(options.Port),
-		https:               options.HTTPS,
-		checkers:            options.Checkers,
-		server:              &http.Server{},
-		logLevel:            options.LogLevel,
-		logger:              logger.New(options.LogLevel, ""),
-		groupEventHandlers:  options.GroupEventHandlers,
-		globalEventHandlers: options.GlobalEventHandlers,
+		name:                     options.Name,
+		port:                     int(options.Port),
+		https:                    options.HTTPS,
+		checkers:                 options.Checkers,
+		server:                   &http.Server{},
+		logLevel:                 options.LogLevel,
+		logger:                   logger.New(options.LogLevel, ""),
+		groupEventHandlers:       options.GroupEventHandlers,
+		globalEventHandlers:      options.GlobalEventHandlers,
+		serviceHistoryMaxEntries: options.ServiceHistoryMaxEntries,
 
 		History: historyFile,
 	}
@@ -207,6 +219,36 @@ func (p *Patrol) Start() {
 			panic(err)
 		}
 	}()
+}
+
+func (p *Patrol) graphBarCountForGroup(group string) int {
+	if p.serviceHistoryMaxEntries != nil {
+		if n, ok := p.serviceHistoryMaxEntries[group]; ok && n > 0 {
+			return n
+		}
+	}
+	return defaultGraphBarCount
+}
+
+// trimmedGroupsForPage returns history data trimmed to the graph width for each group
+// so the boolean strip template always sees len(items) <= bar count for that service.
+func (p *Patrol) trimmedGroupsForPage() map[string]map[string][]history.Item {
+	src := p.History.GetData()
+	out := make(map[string]map[string][]history.Item, len(src))
+	for g, checks := range src {
+		out[g] = make(map[string][]history.Item, len(checks))
+		w := p.graphBarCountForGroup(g)
+		for name, items := range checks {
+			if len(items) > w {
+				trimmed := make([]history.Item, w)
+				copy(trimmed, items[:w])
+				out[g][name] = trimmed
+			} else {
+				out[g][name] = items
+			}
+		}
+	}
+	return out
 }
 
 func (p *Patrol) Stop() {

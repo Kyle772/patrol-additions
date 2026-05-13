@@ -11,6 +11,7 @@ name: MyApp Status
 port: 80
 services:
   API:
+    historyMaxEntries: 60
     checks:
       - name: API Status
         interval: 60s

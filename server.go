@@ -92,6 +92,19 @@ var (
 				}
 				return r
 			},
+			// uptimePadding returns [0,1,...,n-1] with n = max(0, barCount-itemLen) for gray
+			// cells to the left of the boolean status strip.
+			"uptimePadding": func(barCount, itemLen int) []int {
+				n := barCount - itemLen
+				if n < 0 {
+					n = 0
+				}
+				r := make([]int, n)
+				for i := range r {
+					r[i] = i
+				}
+				return r
+			},
 			"since": prettytime.Format,
 			"fmtNum": func(n float64) string {
 				parts := strings.Split(fmt.Sprintf("%.2f", n), ".")
@@ -185,6 +198,7 @@ func (p *Patrol) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 	data := struct {
 		Name            string
 		Groups          map[string]map[string][]history.Item
+		GraphBarCount   map[string]int
 		NumServicesDown int
 		NumServices     int
 		LatestCreatedAt time.Time
@@ -193,13 +207,18 @@ func (p *Patrol) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 		Debug           bool
 	}{
 		Name:            p.name,
-		Groups:          p.History.GetData(),
+		Groups:          p.trimmedGroupsForPage(),
 		NumServicesDown: 0,
 		NumServices:     0,
 		LatestCreatedAt: time.Unix(0, 0),
 		GroupFilter:     query.Get("group"),
 		StatusFilter:    query.Get("status"),
 		Debug:           p.logLevel == logger.LevelDebug,
+	}
+
+	data.GraphBarCount = make(map[string]int, len(data.Groups))
+	for g := range data.Groups {
+		data.GraphBarCount[g] = p.graphBarCountForGroup(g)
 	}
 
 	for _, group := range data.Groups {

@@ -73,8 +73,9 @@
 
                                         <div>
                                             {{if eq $latestItem.Type "boolean"}}
-                                                <svg class="mx-auto" viewBox="0 0 318 10">
-                                                    {{range $_, $idx := nums 0 (sub 79 (len $items))}}
+                                                {{$barCount := index $data.GraphBarCount $groupName}}
+                                                <svg class="mx-auto" viewBox="0 0 {{sub (mul $barCount 4) 2}} 10">
+                                                    {{range $_, $idx := uptimePadding $barCount (len $items)}}
                                                         <rect
                                                             height="10"
                                                             width="2"
@@ -92,7 +93,7 @@
                                                             data-item-id="{{$item.ID}}"
                                                             height="10"
                                                             width="2"
-                                                            x="{{ mul (plus $idx (sub 80 (len $items))) 4 }}"
+                                                            x="{{ mul (plus $idx (sub $barCount (len $items))) 4 }}"
                                                             y="0"
                                                             fill="
                                                                 {{if eq $item.Status "healthy"}}
@@ -119,7 +120,7 @@
                                                     />
                                                 {{else}}
                                                     <pre class="font-mono p-3 mt-4 bg-gray-300 rounded border-2 border-red-800 break-words">
-                                                        <code>{{$chart.Error}}}</code>
+                                                        <code>{{$chart.Error}}</code>
                                                     </pre>
                                                 {{end}}
                                                 {{if eq $latestItem.Status "unhealthy"}}

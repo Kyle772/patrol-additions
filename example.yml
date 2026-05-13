@@ -3,6 +3,8 @@ name: MyApp Status
 port: 80
 services:
   API:
+    # Optional: cap history + boolean strip width (see README “Service options”).
+    historyMaxEntries: 90
     checks:
       - name: API Status
         interval: 60s

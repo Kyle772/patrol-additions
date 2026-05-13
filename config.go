@@ -42,6 +42,11 @@ type configRaw struct {
 	LogLevel string             `yaml:"logLevel"`
 	Compact  history.CompactOptions
 	Services map[string]struct {
+		// HistoryMaxEntries caps how many history points are kept per check in this
+		// service and how many columns the boolean status strip uses (default 100 /
+		// 80 when unset). For boolean checks, each point is roughly one UTC calendar day.
+		HistoryMaxEntries *int `yaml:"historyMaxEntries" json:"historyMaxEntries,omitempty"`
+
 		Checks []struct {
 			Name          string
 			Interval      duration
@@ -123,21 +128,35 @@ func FromConfig(data []byte, historyOptions *history.NewOptions) (patrol *Patrol
 	// each defined service
 	patrolOpts.Checkers = make([]*checker.Checker, 0, len(raw.Services)*5)
 
-	historyFile, err := history.New(patrolOpts.History)
-	if err != nil {
-		return
-	}
-
 	if len(raw.Services) == 0 {
 		err = fmt.Errorf("Config file contains no services")
 		return
 	}
+
+	perGroupHistoryMax := make(map[string]int)
 	for group, groupConfig := range raw.Services {
 		if groupConfig.Checks == nil || len(groupConfig.Checks) == 0 {
 			err = fmt.Errorf("Empty group '%s' defined in config", group)
 			return
 		}
+		if groupConfig.HistoryMaxEntries != nil {
+			n := *groupConfig.HistoryMaxEntries
+			if n < 1 || n > 10000 {
+				err = fmt.Errorf("service %q: historyMaxEntries must be between 1 and 10000 (got %d)", group, n)
+				return
+			}
+			perGroupHistoryMax[group] = n
+		}
+	}
+	patrolOpts.History.MaxEntriesByGroup = perGroupHistoryMax
+	patrolOpts.ServiceHistoryMaxEntries = perGroupHistoryMax
 
+	historyFile, err := history.New(patrolOpts.History)
+	if err != nil {
+		return
+	}
+
+	for group, groupConfig := range raw.Services {
 		for idx, checkConfig := range groupConfig.Checks {
 			if checkConfig.Type == "" {
 				checkConfig.Type = "boolean"

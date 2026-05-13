@@ -130,21 +130,23 @@ func (o CompactOptions) String() string {
 }
 
 type File struct {
-	fd             *os.File
-	writes         chan *writeRequest
-	writerWg       *sync.WaitGroup
-	done           chan bool
-	data           map[string]map[string]*dataContainer
-	validGroups    map[string]map[string]bool
-	rwMux          *sync.RWMutex
-	maxEntries     int
-	compactOptions CompactOptions
-	logger         logger.Logger
+	fd                *os.File
+	writes            chan *writeRequest
+	writerWg          *sync.WaitGroup
+	done              chan bool
+	data              map[string]map[string]*dataContainer
+	validGroups       map[string]map[string]bool
+	rwMux             *sync.RWMutex
+	maxEntries        int
+	maxEntriesByGroup map[string]int
+	compactOptions    CompactOptions
+	logger            logger.Logger
 }
 
 type NewOptions struct {
 	File                string
 	MaxEntries          int
+	MaxEntriesByGroup   map[string]int
 	MaxConcurrentWrites int
 	Compact             CompactOptions
 	Groups              map[string]map[string]bool
@@ -171,16 +173,25 @@ func New(options NewOptions) (*File, error) {
 		options.Compact.MaxWrites = 100
 	}
 
+	var maxByGroup map[string]int
+	if len(options.MaxEntriesByGroup) > 0 {
+		maxByGroup = make(map[string]int, len(options.MaxEntriesByGroup))
+		for g, n := range options.MaxEntriesByGroup {
+			maxByGroup[g] = n
+		}
+	}
+
 	file := &File{
-		fd:             fd,
-		writes:         make(chan *writeRequest, options.MaxConcurrentWrites),
-		writerWg:       &sync.WaitGroup{},
-		done:           make(chan bool),
-		data:           map[string]map[string]*dataContainer{},
-		validGroups:    options.Groups,
-		rwMux:          &sync.RWMutex{},
-		maxEntries:     options.MaxEntries,
-		compactOptions: options.Compact,
+		fd:                fd,
+		writes:            make(chan *writeRequest, options.MaxConcurrentWrites),
+		writerWg:          &sync.WaitGroup{},
+		done:              make(chan bool),
+		data:              map[string]map[string]*dataContainer{},
+		validGroups:       options.Groups,
+		rwMux:             &sync.RWMutex{},
+		maxEntries:        options.MaxEntries,
+		maxEntriesByGroup: maxByGroup,
+		compactOptions:    options.Compact,
 	}
 	if file.validGroups == nil {
 		file.validGroups = make(map[string]map[string]bool)
@@ -383,6 +394,15 @@ func (file *File) bgWriter() {
 	}
 }
 
+func (file *File) maxEntriesForGroup(group string) int {
+	if file.maxEntriesByGroup != nil {
+		if n, ok := file.maxEntriesByGroup[group]; ok && n > 0 {
+			return n
+		}
+	}
+	return file.maxEntries
+}
+
 func (file *File) addItem(item Item, out io.Writer) (Item, error) {
 	if _, ok := file.data[item.Group]; !ok {
 		file.data[item.Group] = make(map[string]*dataContainer, 1)
@@ -463,7 +483,7 @@ func (file *File) addItem(item Item, out io.Writer) (Item, error) {
 				container.tail = node
 			}
 
-			for len(container.byID) > file.maxEntries {
+			for len(container.byID) > file.maxEntriesForGroup(item.Group) {
 				drop := container.tail
 				file.logger.Debugf("Dropping old item: %s", drop.value)
 				container.tail = drop.prev

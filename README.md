@@ -121,6 +121,12 @@ services:
 		  cmd: 'curl -fsSL https://www.google.ca/'
 ```
 
+### Service options
+
+Each entry under `services:` may also include:
+
+ - **historyMaxEntries** (optional, integer between 1 and 10000): Caps how many history points Patrol keeps **per check** in that service and sets how many columns the boolean uptime strip uses on the status page for those checks. For **boolean** checks, history is keyed by UTC calendar day, so this is effectively “how many day-sized bars” when your probe runs at least once per day. For **metric** checks, each stored row is one point on the metric chart. Services without this field keep the global default of **100** samples per check while the boolean strip still shows only the **80** newest samples.
+
 ## Creating health checks
 
 Health checks are the core of patrol. Each health check is a simple shell script that tests the availability of a given feature in a service. If the script executes successfully, the health check is considered to be passed. If the script exits with a non-zero exit code, the health check is considered to be failed.
